@@ -1,0 +1,5 @@
+DB_PATH=data/binance_data.db
+SYMBOL=btcusdt
+LOG_LEVEL=INFO
+
+
