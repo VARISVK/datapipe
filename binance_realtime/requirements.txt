@@ -1,4 +1,8 @@
 websocket-client==1.6.4
 python-dotenv==1.0.0
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+slowapi==0.1.9
+aiohttp==3.9.0
 
 
