@@ -37,13 +37,6 @@ class DatabaseConnection:
         cursor.execute(query, params)
         return cursor.fetchall()
 
-    def execute_many(self, query: str, data: list) -> None:
-        """Execute a batch insert/update operation."""
-        connection = self.get_connection()
-        cursor = connection.cursor()
-        cursor.executemany(query, data)
-        connection.commit()
-
     def close_connection(self) -> None:
         """Close the thread-local connection."""
         if hasattr(self._local, "connection") and self._local.connection is not None:
