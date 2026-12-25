@@ -7,6 +7,9 @@ on:
       - 'binance_realtime/**'
   workflow_dispatch:  # Allow manual triggering
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -18,7 +21,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.9'
+        python-version: '3.10'
         
     - name: Install dependencies
       working-directory: ./binance_realtime
@@ -45,6 +48,7 @@ jobs:
         key: ${{ secrets.EC2_SSH_KEY }}
         port: ${{ secrets.EC2_PORT }}
         script: |
+          set -e
           # Navigate to repository directory
           cd /home/ubuntu/datapipe || cd ~/datapipe || {
             echo "Repository not found, cloning..."
@@ -86,7 +90,7 @@ jobs:
           sudo systemctl status binance-api
           
           # Test API health
-          curl -f http://localhost:8000/health || echo "Health check failed"
+          curl -f http://localhost:8000/health
           
     - name: Notify deployment status
       if: always()

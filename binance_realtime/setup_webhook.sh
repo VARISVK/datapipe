@@ -3,6 +3,15 @@
 # Webhook-based auto-deployment setup
 # This creates a simple webhook server that listens for GitHub pushes
 
+set -euo pipefail
+
+# An empty secret would let anyone who can reach the port trigger a deployment.
+if ! [[ "${WEBHOOK_SECRET:-}" =~ ^[A-Za-z0-9]{32,}$ ]]; then
+    echo "Set WEBHOOK_SECRET to at least 32 letters/digits (openssl rand -hex 32)," >&2
+    echo "then run: sudo WEBHOOK_SECRET=\"\$WEBHOOK_SECRET\" ./setup_webhook.sh" >&2
+    exit 1
+fi
+
 # Install webhook if not already installed
 if ! command -v webhook &> /dev/null; then
     echo "Installing webhook..."
@@ -10,7 +19,8 @@ if ! command -v webhook &> /dev/null; then
     sudo apt install -y webhook
 fi
 
-# Create webhook configuration
+# Create webhook configuration (holds the secret, so not world-readable)
+umask 027
 cat > /etc/webhook.conf <<EOF
 [
   {
@@ -22,11 +32,11 @@ cat > /etc/webhook.conf <<EOF
       "and": [
         {
           "match": {
-            "type": "payload-hash-sha1",
+            "type": "payload-hash-sha256",
             "secret": "$WEBHOOK_SECRET",
             "parameter": {
               "source": "header",
-              "name": "X-Hub-Signature"
+              "name": "X-Hub-Signature-256"
             }
           }
         },
@@ -45,6 +55,10 @@ cat > /etc/webhook.conf <<EOF
   }
 ]
 EOF
+
+chown root:ubuntu /etc/webhook.conf
+chmod 640 /etc/webhook.conf
+umask 022
 
 # Create systemd service for webhook
 cat > /etc/systemd/system/github-webhook.service <<EOF
@@ -71,6 +85,6 @@ sudo systemctl start github-webhook.service
 echo "Webhook server started on port 9000"
 echo "Add this URL to your GitHub webhook: http://your-ec2-ip:9000/hooks/binance-api-deploy"
 echo "Don't forget to:"
-echo "1. Set WEBHOOK_SECRET environment variable"
+echo "1. Use the same secret in the GitHub webhook settings"
 echo "2. Open port 9000 in security group"
 echo "3. Configure GitHub webhook with the secret"

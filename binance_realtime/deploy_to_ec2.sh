@@ -34,6 +34,7 @@ mkdir -p downloads
 # Set up firewall (if ufw is available)
 if command -v ufw &> /dev/null; then
     echo "🔥 Configuring firewall..."
+    sudo ufw allow OpenSSH  # before enabling, or the SSH session is locked out
     sudo ufw allow 8000/tcp
     sudo ufw --force enable
 fi

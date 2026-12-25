@@ -44,7 +44,7 @@ cd "$REPO_DIR"
 
 # Backup current state
 print_status "Creating backup..."
-cp -r "$API_DIR" "/tmp/binance_api_backup_$(date +%Y%m%d_%H%M%S)" || true
+(umask 077 && cp -r "$API_DIR" "/tmp/binance_api_backup_$(date +%Y%m%d_%H%M%S)") || true  # holds .env
 
 # Pull latest changes
 print_status "Pulling latest changes from GitHub..."

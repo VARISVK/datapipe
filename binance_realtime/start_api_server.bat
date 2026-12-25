@@ -16,7 +16,7 @@ pip install -r requirements.txt
 
 REM Start the API server
 echo Starting FastAPI server on port 8000...
-python -m uvicorn api_server:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn api_server:app --host 0.0.0.0 --port 8000
 
 echo Server started! Access the API at:
 echo - Health check: http://your-ec2-ip:8000/health
