@@ -1,20 +1,31 @@
+# Python
 .venv/
+venv/
 __pycache__/
 *.pyc
-.DS_Store
+.pytest_cache/
+.ruff_cache/
 
 # Local runtime data
 data/
 logs/
+downloads/
+*.db
+*.db-wal
+*.db-shm
 
-# Environment files
+# Secrets and environment files
 .env
+.env.*
+!.env.example
 env
 env.*
+*.pem
+*.key
+API_KEYS.txt
 
 # Editors/OS
 .vscode/
 .idea/
+.DS_Store
 Thumbs.db
-
-
