@@ -34,7 +34,9 @@ class BinanceDataClient:
         if self.session:
             await self.session.close()
 
-    async def _make_request(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def _make_request(
+        self, endpoint: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Make an HTTP request with rate limiting."""
         assert self.session is not None, "use BinanceDataClient as an async context manager"
         async with self.semaphore:
