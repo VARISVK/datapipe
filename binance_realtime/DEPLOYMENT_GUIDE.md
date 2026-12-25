@@ -4,6 +4,8 @@ This guide covers three different approaches to deploy your Binance API from Git
 
 ## 📋 Prerequisites
 
+- ✅ Python 3.10 or newer on the instance (Ubuntu 22.04 or later)
+- ✅ `API_KEY` set in `binance_realtime/.env` if port 8000 is reachable from the internet
 1. ✅ Code pushed to GitHub (completed)
 2. ✅ AWS EC2 instance running
 3. ✅ SSH access to EC2 instance
@@ -36,6 +38,10 @@ chmod +x auto_deploy.sh
 
 ### Option 2: GitHub Actions CI/CD (Professional) 🏗️
 
+**Note:** GitHub only runs workflows from `.github/workflows/` at the repository root. The file
+here is in `binance_realtime/.github/workflows/`, so it stays inactive until you move it. Once
+moved, every push to `main` deploys.
+
 **Setup Steps:**
 
 1. **Add GitHub Secrets** (Repository Settings → Secrets and variables → Actions):
@@ -53,17 +59,17 @@ chmod +x auto_deploy.sh
    ./deploy_to_ec2.sh  # Initial setup
    ```
 
-3. **Push workflow file:**
+3. **Move the workflow to the repository root:**
    ```bash
-   git add .github/workflows/deploy.yml
-   git commit -m "Add GitHub Actions deployment workflow"
+   mkdir -p .github/workflows
+   git mv binance_realtime/.github/workflows/deploy.yml .github/workflows/
+   git commit -m "ci: enable deployment workflow"
    git push origin main
    ```
 
 **Features:**
 - ✅ Automatic deployment on every push
 - ✅ Syntax validation before deployment
-- ✅ Rollback capability
 - ✅ Deployment notifications
 
 **Pros:** Fully automated, professional, includes testing  
@@ -76,14 +82,13 @@ chmod +x auto_deploy.sh
 **Setup on EC2:**
 
 ```bash
-# 1. Setup webhook server
+# 1. Generate a secret and keep it in your password manager
+export WEBHOOK_SECRET=$(openssl rand -hex 32)
+
+# 2. Setup webhook server
 cd datapipe/binance_realtime
 chmod +x setup_webhook.sh
-sudo ./setup_webhook.sh
-
-# 2. Generate webhook secret
-export WEBHOOK_SECRET=$(openssl rand -hex 20)
-echo "WEBHOOK_SECRET=$WEBHOOK_SECRET" >> ~/.bashrc
+sudo WEBHOOK_SECRET="$WEBHOOK_SECRET" ./setup_webhook.sh
 
 # 3. Open port 9000 in security group
 ```
@@ -166,7 +171,7 @@ sudo journalctl -u binance-api.service -f
 **Add inbound rules:**
 - Port 8000 (API server)
 - Port 9000 (webhook server, if using Option 3)
-- Source: Your IP or 0.0.0.0/0
+- Source: your IP only
 
 ### 4. Future Updates
 

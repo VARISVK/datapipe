@@ -9,7 +9,7 @@ This project provides a FastAPI-based REST API for retrieving Binance trading da
 - **Pagination** for handling large datasets
 - **Filtering** by symbol, timestamp, price ranges, etc.
 - **Chunked downloads** for efficient data transfer
-- **CORS support** for web applications
+- **Optional API key** and opt-in CORS
 - **Health monitoring** and statistics endpoints
 
 ## API Endpoints
@@ -44,9 +44,10 @@ This project provides a FastAPI-based REST API for retrieving Binance trading da
    ```bash
    API_HOST=0.0.0.0
    API_PORT=8000
+   API_KEY=            # openssl rand -hex 32
    DEFAULT_RATE_LIMIT=20/minute
    MAX_PAGE_SIZE=1000
-   CORS_ORIGINS=*
+   CORS_ORIGINS=       # comma-separated origins; empty blocks cross-origin browsers
    ```
 
 3. **Start the API Server**
@@ -69,7 +70,7 @@ This project provides a FastAPI-based REST API for retrieving Binance trading da
 
 4. **Configure EC2 Security Group**
    - Add inbound rule for port 8000
-   - Source: Your IP address or 0.0.0.0/0 (less secure)
+   - Source: your IP address only
    - Protocol: TCP
 
 5. **Access the API**
@@ -196,7 +197,9 @@ The Python client (`api_client.py`) provides:
 
 2. **API Security**
    - Rate limiting prevents abuse
-   - Consider adding API key authentication
+   - Set `API_KEY`; `/stats`, `/orderbook` and `/trades` then require an `X-API-Key` header
+   - The client reads `API_KEY` from its environment and sends it for you
+   - Traffic is plain HTTP, so put a TLS proxy in front before sending the key over the internet
    - Monitor API usage and logs
 
 3. **Data Security**

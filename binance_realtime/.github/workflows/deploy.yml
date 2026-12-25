@@ -27,7 +27,7 @@ jobs:
       working-directory: ./binance_realtime
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements.txt
+        pip install -r requirements-dev.txt
         
     - name: Run basic tests
       working-directory: ./binance_realtime
@@ -36,6 +36,8 @@ jobs:
         python -m py_compile api_server.py
         python -m py_compile api_client.py
         
+        python -m pytest
+
         # Test imports
         python -c "import api_server; print('✅ API server imports OK')"
         python -c "from database.connection import db_connection; print('✅ Database connection OK')"

@@ -16,64 +16,66 @@ A Python application for collecting real-time order book depth and trade data fr
 
 ```
 binance_realtime/
-├── config/
-│   ├── __init__.py
-│   └── settings.py              # Configuration settings
-├── database/
-│   ├── __init__.py
-│   ├── connection.py            # Thread-safe SQLite connection manager
-│   ├── models.py                # Database table schemas
-│   └── operations.py            # Database operations
-├── websocket_clients/
-│   ├── __init__.py
-│   ├── client.py                # Base WebSocket client
-│   ├── orderbook_stream.py      # Order book depth stream
-│   └── trades_stream.py         # Trades stream
-├── utils/
-│   ├── __init__.py
-│   ├── logger.py                # Logging configuration
-│   └── helpers.py               # Utility functions
-├── data/
-│   └── binance_data.db          # SQLite database (auto-created)
-├── logs/
-│   └── app.log                  # Log file (auto-created)
-├── main.py                      # Application entry point
-├── requirements.txt             # Python dependencies
-├── .env                         # Environment configuration
-└── README.md                    # This file
+├── config/              # collector and API settings
+├── database/            # SQLite connection, schema and writes
+├── websocket_clients/   # order book and trade streams
+├── utils/               # logging and small helpers
+├── tests/               # pytest suite (no network access needed)
+├── main.py              # collector entry point
+├── api_server.py        # REST API over the collected data
+├── api_client.py        # download client (CSV export)
+├── check_db.py          # inspect the database
+└── clear_db.py          # delete all collected rows
 ```
+
+See [API_README.md](API_README.md) for the API and [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)
+for running it on EC2.
 
 ## Installation
 
-1. **Clone or download the project**
-2. **Install dependencies**:
-   ```bash
-   cd binance_realtime
-   pip install -r requirements.txt
-   ```
+Requires Python 3.10 or newer.
+
+```bash
+cd binance_realtime
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
 ## Configuration
 
-Edit the `.env` file to configure the application:
+All settings are environment variables, read from `.env`.
 
-```env
-DB_PATH=data/binance_data.db
-SYMBOL=btcusdt
-LOG_LEVEL=INFO
-```
+| Variable | Default | Used by | Description |
+|----------|---------|---------|-------------|
+| `DB_PATH` | `data/binance_data.db` | both | SQLite database file |
+| `SYMBOL` | `btcusdt` | collector | Trading pair. Use a separate `DB_PATH` per symbol |
+| `LOG_LEVEL` | `INFO` | collector | Console log level; the log file always gets DEBUG |
+| `API_KEY` | unset | API, client | When set, data endpoints require it as `X-API-Key` |
+| `API_HOST` / `API_PORT` | `0.0.0.0` / `8000` | API (`python api_server.py`) | Listen address |
+| `CORS_ORIGINS` | empty | API | Comma-separated browser origins to allow |
+| `DEFAULT_RATE_LIMIT` | `20/minute` | API | Limit for `/orderbook` and `/trades` |
+| `STATS_RATE_LIMIT` | `5/minute` | API | Limit for `/stats` |
+| `HEALTH_RATE_LIMIT` | `10/minute` | API | Limit for `/health` |
+| `DEFAULT_PAGE_SIZE` / `MAX_PAGE_SIZE` | `100` / `1000` | API | Pagination |
 
-### Configuration Options
-
-- `DB_PATH`: Path to SQLite database file
-- `SYMBOL`: Trading pair symbol (e.g., btcusdt, ethusdt)
-- `LOG_LEVEL`: Logging level (DEBUG, INFO, WARNING, ERROR)
+No Binance API key is needed: only public market streams are used.
 
 ## Usage
 
-### Basic Usage
+```bash
+python main.py                                                # collect data
+python -m uvicorn api_server:app --host 127.0.0.1 --port 8000 # serve it
+python check_db.py --limit 5                                  # inspect it
+```
+
+## Tests
 
 ```bash
-python main.py
+pip install -r requirements-dev.txt
+pytest
+ruff check . && ruff format --check .
 ```
 
 ### Expected Output
@@ -85,8 +87,8 @@ python main.py
 2024-01-01 12:00:00 - BinanceCollector - INFO - Log file: logs/app.log
 2024-01-01 12:00:00 - BinanceCollector - INFO - Database initialized successfully
 2024-01-01 12:00:00 - BinanceCollector - INFO - Started data collection for BTCUSDT
-2024-01-01 12:00:00 - BinanceCollector - INFO - Order book stream: wss://fstream.binance.com/ws/btcusdt@depth@100ms
-2024-01-01 12:00:00 - BinanceCollector - INFO - Trades stream: wss://fstream.binance.com/ws/btcusdt@aggTrade
+2024-01-01 12:00:00 - BinanceCollector - INFO - Order book stream: wss://fstream.binance.com/public/ws/btcusdt@depth@100ms
+2024-01-01 12:00:00 - BinanceCollector - INFO - Trades stream: wss://fstream.binance.com/market/ws/btcusdt@aggTrade
 2024-01-01 12:00:00 - WebSocket.OrderBook - INFO - WebSocket connection opened for OrderBook
 2024-01-01 12:00:00 - WebSocket.Trades - INFO - WebSocket connection opened for Trades
 2024-01-01 12:00:00 - BinanceCollector - INFO - Data collection started successfully!
@@ -136,7 +138,7 @@ Press `Ctrl+C` to gracefully stop the application. The application will:
 
 - **Buffered Inserts**: Order book data is buffered and inserted in batches for better performance
 - **Thread-safe Database**: Uses thread-local connections for concurrent access
-- **Automatic Reconnection**: WebSocket connections automatically reconnect on failure
+- **Automatic Reconnection**: WebSocket connections reconnect after a drop (up to 5 attempts in a row)
 - **WAL Mode**: SQLite database uses WAL mode for better concurrent access
 
 ## Logging
@@ -149,27 +151,22 @@ The application provides comprehensive logging:
 
 ## Error Handling
 
-- **WebSocket Errors**: Automatic reconnection with exponential backoff
+- **WebSocket Errors**: Up to 5 reconnect attempts, 5 seconds apart
 - **Database Errors**: Logged but don't crash the application
 - **Message Processing**: Invalid messages are logged and skipped
 - **Graceful Shutdown**: Proper cleanup on application exit
-
-## Dependencies
-
-- `websocket-client==1.6.4`: WebSocket client library
-- `python-dotenv==1.0.0`: Environment variable management
 
 ## Binance API Endpoints
 
 ### WebSocket Streams
 
 1. **Order Book Depth Stream**:
-   - URL: `wss://fstream.binance.com/ws/{symbol}@depth@100ms`
+   - URL: `wss://fstream.binance.com/public/ws/{symbol}@depth@100ms`
    - Updates every 100ms
    - Provides bid/ask depth updates
 
 2. **Aggregate Trade Stream**:
-   - URL: `wss://fstream.binance.com/ws/{symbol}@aggTrade`
+   - URL: `wss://fstream.binance.com/market/ws/{symbol}@aggTrade`
    - Real-time trade data
    - Provides trade price, quantity, and side information
 
