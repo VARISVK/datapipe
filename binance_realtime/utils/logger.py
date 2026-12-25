@@ -23,9 +23,9 @@ def setup_logging() -> None:
     # Clear existing handlers
     root_logger.handlers.clear()
 
-    # Console handler - INFO level
+    # Console handler - level from LOG_LEVEL
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
+    console_handler.setLevel(getattr(logging, Settings.LOG_LEVEL.upper(), logging.INFO))
     console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
 

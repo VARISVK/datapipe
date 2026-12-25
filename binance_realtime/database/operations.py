@@ -2,10 +2,16 @@
 Database operations for Binance data collection.
 """
 
+import logging
 import time
 
 from database.connection import db_connection
 from database.models import OrderBookModel, TradeModel
+
+logger = logging.getLogger(__name__)
+
+# Rows kept for retry while the database cannot be written; the oldest are dropped beyond this.
+MAX_BUFFERED_ROWS = 50_000
 
 
 class DatabaseOperations:
@@ -15,16 +21,17 @@ class DatabaseOperations:
         self.order_book_buffer = []
         self.last_flush_time = time.time()
 
-    def insert_order_book_batch(self, data: list[tuple]) -> None:
-        """Insert a batch of order book data."""
+    def insert_order_book_batch(self, data: list[tuple]) -> bool:
+        """Insert a batch of order book data. Returns False if the write failed."""
         if not data:
-            return
+            return True
 
         try:
             OrderBookModel.insert_batch(db_connection.get_connection(), data)
-        except Exception as e:
-            # Log error but don't crash
-            print(f"Error inserting order book batch: {e}")
+        except Exception:
+            logger.exception("Error inserting order book batch")
+            return False
+        return True
 
     def add_to_order_book_buffer(self, data: tuple) -> None:
         """Add order book data to buffer."""
@@ -33,8 +40,10 @@ class DatabaseOperations:
     def flush_order_book_buffer(self) -> None:
         """Flush order book buffer to database."""
         if self.order_book_buffer:
-            self.insert_order_book_batch(self.order_book_buffer)
-            self.order_book_buffer.clear()
+            if self.insert_order_book_batch(self.order_book_buffer):
+                self.order_book_buffer.clear()
+            else:
+                del self.order_book_buffer[:-MAX_BUFFERED_ROWS]
             self.last_flush_time = time.time()
 
     def should_flush_buffer(self, batch_size: int, flush_interval: float) -> bool:
@@ -49,9 +58,8 @@ class DatabaseOperations:
         """Insert a single trade record."""
         try:
             TradeModel.insert_trade(db_connection.get_connection(), data)
-        except Exception as e:
-            # Log error but don't crash
-            print(f"Error inserting trade: {e}")
+        except Exception:
+            logger.exception("Error inserting trade")
 
     def get_connection_stats(self) -> dict:
         """Get database connection statistics."""

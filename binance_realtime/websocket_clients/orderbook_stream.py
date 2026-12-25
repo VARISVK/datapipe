@@ -104,6 +104,13 @@ class OrderBookStream(WebSocketClient):
         except Exception as e:
             self.logger.error(f"Error processing order book message: {e}")
 
+    def stop(self):
+        """Stop the stream and write any rows still buffered."""
+        super().stop()
+        # The buffer belongs to the stream thread, so only touch it once that thread has exited.
+        if not (self.thread and self.thread.is_alive()):
+            self.flush_buffer()
+
     def flush_buffer(self):
         """Flush the order book buffer to database."""
         try:

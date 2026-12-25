@@ -4,11 +4,11 @@ Base WebSocket client for Binance data streams.
 
 import json
 import threading
-import time
 
 import websocket
 from websocket import WebSocketApp
 
+from config.settings import Settings
 from utils.logger import get_logger
 
 
@@ -22,6 +22,7 @@ class WebSocketClient:
         self.ws: websocket.WebSocket | None = None
         self.running = False
         self.thread: threading.Thread | None = None
+        self._stop_event = threading.Event()
         self.reconnect_attempts = 0
         self.max_reconnect_attempts = 5
         self.reconnect_delay = 5  # seconds
@@ -43,7 +44,6 @@ class WebSocketClient:
     def on_close(self, ws, close_status_code, close_msg):
         """Handle WebSocket connection close."""
         self.logger.warning(f"WebSocket connection closed: {close_status_code} - {close_msg}")
-        self.running = False
 
     def on_open(self, ws):
         """Handle WebSocket connection open."""
@@ -61,6 +61,7 @@ class WebSocketClient:
             return
 
         self.running = True
+        self._stop_event.clear()
         self.thread = threading.Thread(target=self._run, name=f"{self.name}Thread")
         self.thread.daemon = True
         self.thread.start()
@@ -69,6 +70,7 @@ class WebSocketClient:
     def stop(self):
         """Stop the WebSocket connection."""
         self.running = False
+        self._stop_event.set()
         if self.ws:
             self.ws.close()
         if self.thread and self.thread.is_alive():
@@ -88,7 +90,9 @@ class WebSocketClient:
                     on_open=self.on_open,
                 )
 
-                self.ws.run_forever(ping_interval=20, ping_timeout=10)
+                self.ws.run_forever(
+                    ping_interval=Settings.PING_INTERVAL, ping_timeout=Settings.PING_TIMEOUT
+                )
 
             except Exception as e:
                 self.logger.error(f"WebSocket error in {self.name}: {e}")
@@ -100,11 +104,7 @@ class WebSocketClient:
                         f"Attempting to reconnect in {self.reconnect_delay} seconds... "
                         f"(Attempt {self.reconnect_attempts}/{self.max_reconnect_attempts})"
                     )
-                    time.sleep(self.reconnect_delay)
+                    self._stop_event.wait(self.reconnect_delay)
                 else:
                     self.logger.error(f"Max reconnection attempts reached for {self.name}")
                     self.running = False
-
-    def is_connected(self) -> bool:
-        """Check if WebSocket is connected."""
-        return self.ws is not None and self.running

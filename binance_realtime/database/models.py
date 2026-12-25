@@ -48,16 +48,15 @@ class OrderBookModel:
     @staticmethod
     def insert_batch(connection: sqlite3.Connection, data: list) -> None:
         """Insert a batch of order book data."""
-        cursor = connection.cursor()
-        cursor.executemany(
-            """
+        with connection:  # commits, or rolls back a partial batch
+            connection.executemany(
+                """
             INSERT INTO order_book
             (timestamp, event_time, symbol, side, price, quantity, update_id)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-            data,
-        )
-        connection.commit()
+                data,
+            )
 
 
 class TradeModel:
