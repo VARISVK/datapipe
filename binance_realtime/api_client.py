@@ -18,7 +18,7 @@ class BinanceDataClient:
 
     def __init__(self, base_url: str, max_concurrent_requests: int = 5):
         self.base_url = base_url.rstrip("/")
-        self.session = None
+        self.session: aiohttp.ClientSession | None = None
         self.semaphore = asyncio.Semaphore(max_concurrent_requests)
 
     async def __aenter__(self):
@@ -34,8 +34,9 @@ class BinanceDataClient:
         if self.session:
             await self.session.close()
 
-    async def _make_request(self, endpoint: str, params: dict[str, Any] = None) -> dict[str, Any]:
+    async def _make_request(self, endpoint: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Make an HTTP request with rate limiting."""
+        assert self.session is not None, "use BinanceDataClient as an async context manager"
         async with self.semaphore:
             url = f"{self.base_url}/{endpoint.lstrip('/')}"
 
@@ -74,7 +75,7 @@ class BinanceDataClient:
         max_price: float | None = None,
     ) -> dict[str, Any]:
         """Get order book data with filters."""
-        params = {"page": page, "page_size": page_size}
+        params: dict[str, Any] = {"page": page, "page_size": page_size}
 
         if symbol:
             params["symbol"] = symbol
@@ -103,7 +104,7 @@ class BinanceDataClient:
         buyer_is_maker: bool | None = None,
     ) -> dict[str, Any]:
         """Get trades data with filters."""
-        params = {"page": page, "page_size": page_size}
+        params: dict[str, Any] = {"page": page, "page_size": page_size}
 
         if symbol:
             params["symbol"] = symbol

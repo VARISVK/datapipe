@@ -45,7 +45,7 @@ app = FastAPI(
 
 # Add middleware
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
 app.add_middleware(SlowAPIMiddleware)
 
 # CORS is off unless origins are listed in CORS_ORIGINS. Auth uses a header, never cookies.
@@ -206,7 +206,7 @@ async def get_orderbook_data(
 
         # Build query with filters
         where_conditions = []
-        params = []
+        params: list[object] = []
 
         if symbol:
             where_conditions.append("symbol = ?")
@@ -311,7 +311,7 @@ async def get_trades_data(
 
         # Build query with filters
         where_conditions = []
-        params = []
+        params: list[object] = []
 
         if symbol:
             where_conditions.append("symbol = ?")
