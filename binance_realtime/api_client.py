@@ -125,62 +125,18 @@ class BinanceDataClient:
     ) -> None:
         """Download all order book data in chunks and save to CSV."""
         print("Starting order book data download...")
-
-        # Get first page to determine total count
-        first_page = await self.get_orderbook_data(page=1, page_size=page_size, **filters)
-        total_count = first_page["total_count"]
-        total_pages = (total_count + page_size - 1) // page_size
-
-        print(f"Total records: {total_count}")
-        print(f"Total pages: {total_pages}")
-        print(f"Page size: {page_size}")
-
-        # Prepare CSV file
-        os.makedirs(os.path.dirname(output_file), exist_ok=True)
-
-        with open(output_file, "w", newline="", encoding="utf-8") as csvfile:
-            if first_page["data"]:
-                # Write header
-                fieldnames = first_page["data"][0].keys()
-                writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-                writer.writeheader()
-
-                # Write first page data
-                writer.writerows(first_page["data"])
-                downloaded = len(first_page["data"])
-
-                print(f"Downloaded page 1/{total_pages} ({downloaded}/{total_count} records)")
-
-                # Download remaining pages
-                for page in range(2, total_pages + 1):
-                    try:
-                        data = await self.get_orderbook_data(
-                            page=page, page_size=page_size, **filters
-                        )
-                        writer.writerows(data["data"])
-                        downloaded += len(data["data"])
-
-                        print(
-                            f"Downloaded page {page}/{total_pages} ({downloaded}/{total_count} records)"
-                        )
-
-                        # Small delay to be respectful to the server
-                        await asyncio.sleep(0.1)
-
-                    except Exception as e:
-                        print(f"Error downloading page {page}: {e}")
-                        break
-
-        print(f"Download completed! Data saved to: {output_file}")
+        await self._download_csv(self.get_orderbook_data, output_file, page_size, filters)
 
     async def download_all_trades_data(
         self, output_file: str, page_size: int = 1000, **filters
     ) -> None:
         """Download all trades data in chunks and save to CSV."""
         print("Starting trades data download...")
+        await self._download_csv(self.get_trades_data, output_file, page_size, filters)
 
-        # Get first page to determine total count
-        first_page = await self.get_trades_data(page=1, page_size=page_size, **filters)
+    async def _download_csv(self, fetch_page, output_file: str, page_size: int, filters) -> None:
+        """Write every page returned by fetch_page to output_file; errors propagate."""
+        first_page = await fetch_page(page=1, page_size=page_size, **filters)
         total_count = first_page["total_count"]
         total_pages = (total_count + page_size - 1) // page_size
 
@@ -188,41 +144,37 @@ class BinanceDataClient:
         print(f"Total pages: {total_pages}")
         print(f"Page size: {page_size}")
 
-        # Prepare CSV file
-        os.makedirs(os.path.dirname(output_file), exist_ok=True)
+        os.makedirs(os.path.dirname(output_file) or ".", exist_ok=True)
 
         with open(output_file, "w", newline="", encoding="utf-8") as csvfile:
             if first_page["data"]:
-                # Write header
-                fieldnames = first_page["data"][0].keys()
-                writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+                writer = csv.DictWriter(csvfile, fieldnames=first_page["data"][0].keys())
                 writer.writeheader()
-
-                # Write first page data
                 writer.writerows(first_page["data"])
                 downloaded = len(first_page["data"])
-
                 print(f"Downloaded page 1/{total_pages} ({downloaded}/{total_count} records)")
 
-                # Download remaining pages
                 for page in range(2, total_pages + 1):
-                    try:
-                        data = await self.get_trades_data(page=page, page_size=page_size, **filters)
-                        writer.writerows(data["data"])
-                        downloaded += len(data["data"])
-
-                        print(
-                            f"Downloaded page {page}/{total_pages} ({downloaded}/{total_count} records)"
-                        )
-
-                        # Small delay to be respectful to the server
-                        await asyncio.sleep(0.1)
-
-                    except Exception as e:
-                        print(f"Error downloading page {page}: {e}")
-                        break
+                    data = await fetch_page(page=page, page_size=page_size, **filters)
+                    writer.writerows(data["data"])
+                    downloaded += len(data["data"])
+                    print(
+                        f"Downloaded page {page}/{total_pages} ({downloaded}/{total_count} records)"
+                    )
+                    # Small delay to be respectful to the server
+                    await asyncio.sleep(0.1)
 
         print(f"Download completed! Data saved to: {output_file}")
+
+
+def parse_bool(value: str) -> bool:
+    """argparse type for booleans; bool("False") would be True."""
+    normalized = value.strip().lower()
+    if normalized in {"true", "1", "yes"}:
+        return True
+    if normalized in {"false", "0", "no"}:
+        return False
+    raise argparse.ArgumentTypeError(f"expected true or false, got {value!r}")
 
 
 # CLI interface
@@ -244,7 +196,9 @@ async def main():
     parser.add_argument("--min-price", type=float, help="Minimum price filter")
     parser.add_argument("--max-price", type=float, help="Maximum price filter")
     parser.add_argument("--side", choices=["bids", "asks"], help="Order book side filter")
-    parser.add_argument("--buyer-is-maker", type=bool, help="Buyer is maker filter for trades")
+    parser.add_argument(
+        "--buyer-is-maker", type=parse_bool, help="Buyer is maker filter for trades"
+    )
     parser.add_argument("--page-size", type=int, default=1000, help="Page size for downloads")
 
     args = parser.parse_args()
@@ -308,7 +262,7 @@ async def main():
                 )
 
         except Exception as e:
-            print(f"Error: {e}")
+            raise SystemExit(f"Error: {e}") from e
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 Quick SQLite database checker for the binance_realtime project.
 
 Usage examples (run from the binance_realtime directory):
-  python db_checker_2.py
-  python db_checker_2.py --db data/binance_data.db --limit 5 --table-limit 5
+  python check_db.py
+  python check_db.py --db data/binance_data.db --limit 5 --table-limit 5
 """
 
 import argparse
@@ -38,12 +38,10 @@ def main() -> None:
     parser.add_argument(
         "--limit", dest="limit", type=int, default=10, help="Rows to show per table"
     )
-    parser.add_argument(
-        "--table-limit", dest="table_limit", type=int, default=10, help="Alias for --limit"
-    )
+    parser.add_argument("--table-limit", dest="limit", type=int, help="Alias for --limit")
     args = parser.parse_args()
 
-    limit = args.table_limit if args.table_limit else args.limit
+    limit = args.limit
     db_path = args.db_path
 
     try:

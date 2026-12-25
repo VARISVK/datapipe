@@ -4,6 +4,7 @@ FastAPI server for retrieving Binance trading data with rate limiting and pagina
 
 import logging
 import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
@@ -17,13 +18,26 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 
 from config.api_settings import APISettings
+from config.settings import Settings
 from database.connection import db_connection
+from database.models import DatabaseInitializer
 
 logger = logging.getLogger(__name__)
 
 # Rate limiter setup
 limiter = Limiter(key_func=get_remote_address)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Create the tables so queries work before the collector has ever run."""
+    Settings.ensure_directories()
+    DatabaseInitializer.initialize_database(db_connection.get_connection())
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Binance Data API",
     description="API for retrieving Binance trading data with rate limiting",
     version="1.0.0",
@@ -200,7 +214,8 @@ async def get_orderbook_data(
 
         if side:
             where_conditions.append("side = ?")
-            params.append(side.lower())
+            # Rows are stored as "bid"/"ask"; the documented values are "bids"/"asks".
+            params.append(side.lower().removesuffix("s"))
 
         if start_timestamp:
             where_conditions.append("timestamp >= ?")
