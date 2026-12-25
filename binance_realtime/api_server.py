@@ -2,6 +2,8 @@
 FastAPI server for retrieving Binance trading data with rate limiting and pagination.
 """
 
+import logging
+import secrets
 from datetime import datetime
 from typing import Any
 
@@ -14,7 +16,10 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 
+from config.api_settings import APISettings
 from database.connection import db_connection
+
+logger = logging.getLogger(__name__)
 
 # Rate limiter setup
 limiter = Limiter(key_func=get_remote_address)
@@ -29,41 +34,29 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
-# Add CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Configure as needed
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS is off unless origins are listed in CORS_ORIGINS. Auth uses a header, never cookies.
+if APISettings.CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=APISettings.CORS_ORIGINS,
+        allow_methods=["GET"],
+        allow_headers=["X-API-Key"],
+    )
+
+if not APISettings.API_KEY:
+    logger.warning("API_KEY is not set: data endpoints are open to anyone who can reach the server")
+
+
+def require_api_key(request: Request) -> None:
+    """Reject the request unless it carries the configured API key (no-op if none is set)."""
+    if not APISettings.API_KEY:
+        return
+    supplied = request.headers.get("X-API-Key", "")
+    if not secrets.compare_digest(supplied.encode(), APISettings.API_KEY.encode()):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
 # Pydantic models for request/response
-class OrderBookEntry(BaseModel):
-    id: int
-    timestamp: float
-    event_time: int
-    symbol: str
-    side: str
-    price: float
-    quantity: float
-    update_id: int
-
-
-class TradeEntry(BaseModel):
-    id: int
-    timestamp: float
-    event_time: int
-    symbol: str
-    trade_id: int
-    price: float
-    quantity: float
-    buyer_is_maker: bool
-    first_trade_id: int
-    last_trade_id: int
-
-
 class DataResponse(BaseModel):
     data: list[dict[str, Any]]
     total_count: int
@@ -109,7 +102,7 @@ async def root():
 
 
 @app.get("/health")
-@limiter.limit("10/minute")
+@limiter.limit(APISettings.HEALTH_RATE_LIMIT)
 async def health_check(request: Request):
     """Health check endpoint."""
     try:
@@ -118,13 +111,15 @@ async def health_check(request: Request):
         cursor.execute("SELECT 1")
         return {"status": "healthy", "timestamp": datetime.now().isoformat()}
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Database connection failed: {str(e)}")
+        logger.exception("Database connection failed")
+        raise HTTPException(status_code=503, detail="Database unavailable") from e
 
 
 @app.get("/stats", response_model=StatsResponse)
-@limiter.limit("5/minute")
+@limiter.limit(APISettings.STATS_RATE_LIMIT)
 async def get_stats(request: Request):
     """Get database statistics."""
+    require_api_key(request)
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -167,15 +162,21 @@ async def get_stats(request: Request):
             symbols=symbols,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving stats: {str(e)}")
+        logger.exception("Error retrieving stats")
+        raise HTTPException(status_code=500, detail="Error retrieving stats") from e
 
 
 @app.get("/orderbook", response_model=DataResponse)
-@limiter.limit("20/minute")
+@limiter.limit(APISettings.DEFAULT_RATE_LIMIT)
 async def get_orderbook_data(
     request: Request,
-    page: int = Query(1, ge=1, description="Page number (starting from 1)"),
-    page_size: int = Query(100, ge=1, le=1000, description="Number of records per page"),
+    page: int = Query(1, ge=1, le=10**12, description="Page number (starting from 1)"),
+    page_size: int = Query(
+        APISettings.DEFAULT_PAGE_SIZE,
+        ge=1,
+        le=APISettings.MAX_PAGE_SIZE,
+        description="Number of records per page",
+    ),
     symbol: str | None = Query(None, description="Filter by symbol"),
     side: str | None = Query(None, description="Filter by side (bids/asks)"),
     start_timestamp: float | None = Query(None, description="Start timestamp filter"),
@@ -184,6 +185,7 @@ async def get_orderbook_data(
     max_price: float | None = Query(None, description="Maximum price filter"),
 ):
     """Get order book data with pagination and filtering."""
+    require_api_key(request)
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -264,15 +266,21 @@ async def get_orderbook_data(
             has_previous=has_previous,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving order book data: {str(e)}")
+        logger.exception("Error retrieving order book data")
+        raise HTTPException(status_code=500, detail="Error retrieving order book data") from e
 
 
 @app.get("/trades", response_model=DataResponse)
-@limiter.limit("20/minute")
+@limiter.limit(APISettings.DEFAULT_RATE_LIMIT)
 async def get_trades_data(
     request: Request,
-    page: int = Query(1, ge=1, description="Page number (starting from 1)"),
-    page_size: int = Query(100, ge=1, le=1000, description="Number of records per page"),
+    page: int = Query(1, ge=1, le=10**12, description="Page number (starting from 1)"),
+    page_size: int = Query(
+        APISettings.DEFAULT_PAGE_SIZE,
+        ge=1,
+        le=APISettings.MAX_PAGE_SIZE,
+        description="Number of records per page",
+    ),
     symbol: str | None = Query(None, description="Filter by symbol"),
     start_timestamp: float | None = Query(None, description="Start timestamp filter"),
     end_timestamp: float | None = Query(None, description="End timestamp filter"),
@@ -281,6 +289,7 @@ async def get_trades_data(
     buyer_is_maker: bool | None = Query(None, description="Filter by buyer is maker"),
 ):
     """Get trades data with pagination and filtering."""
+    require_api_key(request)
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -364,8 +373,9 @@ async def get_trades_data(
             has_previous=has_previous,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error retrieving trades data: {str(e)}")
+        logger.exception("Error retrieving trades data")
+        raise HTTPException(status_code=500, detail="Error retrieving trades data") from e
 
 
 if __name__ == "__main__":
-    uvicorn.run("api_server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(app, host=APISettings.HOST, port=APISettings.PORT)

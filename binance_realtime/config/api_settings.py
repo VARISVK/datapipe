@@ -26,7 +26,7 @@ class APISettings:
     DEFAULT_PAGE_SIZE = int(os.getenv("DEFAULT_PAGE_SIZE", 100))
 
     # CORS settings
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
+    CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
 
     # Security settings
-    API_KEY = os.getenv("API_KEY", None)  # Optional API key for authentication
+    API_KEY = os.getenv("API_KEY") or None  # When set, clients must send it as X-API-Key

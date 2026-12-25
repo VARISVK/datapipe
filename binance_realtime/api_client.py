@@ -24,7 +24,9 @@ class BinanceDataClient:
     async def __aenter__(self):
         """Async context manager entry."""
         timeout = aiohttp.ClientTimeout(total=30)
-        self.session = aiohttp.ClientSession(timeout=timeout)
+        api_key = os.getenv("API_KEY")
+        headers = {"X-API-Key": api_key} if api_key else None
+        self.session = aiohttp.ClientSession(timeout=timeout, headers=headers)
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -38,7 +40,7 @@ class BinanceDataClient:
             url = f"{self.base_url}/{endpoint.lstrip('/')}"
 
             try:
-                async with self.session.get(url, params=params) as response:
+                async with self.session.get(url, params=params, allow_redirects=False) as response:
                     if response.status == 429:  # Rate limited
                         retry_after = int(response.headers.get("Retry-After", 60))
                         print(f"Rate limited. Waiting {retry_after} seconds...")
