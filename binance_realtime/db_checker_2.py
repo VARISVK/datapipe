@@ -5,11 +5,11 @@ Usage examples (run from the binance_realtime directory):
   python db_checker_2.py
   python db_checker_2.py --db data/binance_data.db --limit 5 --table-limit 5
 """
+
 import argparse
 import os
 import sqlite3
 import sys
-from typing import Optional, Tuple
 
 
 def connect_database(db_path: str) -> sqlite3.Connection:
@@ -32,9 +32,15 @@ def fetch_recent(cursor: sqlite3.Cursor, table: str, limit: int) -> list:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Check SQLite DB contents for binance_realtime")
-    parser.add_argument("--db", dest="db_path", default="data/binance_data.db", help="Path to SQLite DB")
-    parser.add_argument("--limit", dest="limit", type=int, default=10, help="Rows to show per table")
-    parser.add_argument("--table-limit", dest="table_limit", type=int, default=10, help="Alias for --limit")
+    parser.add_argument(
+        "--db", dest="db_path", default="data/binance_data.db", help="Path to SQLite DB"
+    )
+    parser.add_argument(
+        "--limit", dest="limit", type=int, default=10, help="Rows to show per table"
+    )
+    parser.add_argument(
+        "--table-limit", dest="table_limit", type=int, default=10, help="Alias for --limit"
+    )
     args = parser.parse_args()
 
     limit = args.table_limit if args.table_limit else args.limit
@@ -90,6 +96,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
-

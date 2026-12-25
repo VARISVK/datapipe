@@ -1,11 +1,11 @@
 """
 Utility functions for data processing and formatting.
 """
+
 import time
-from typing import Union
 
 
-def format_number(value: Union[str, float, int]) -> float:
+def format_number(value: str | float | int) -> float:
     """Convert string number to float, handling potential conversion errors."""
     try:
         if isinstance(value, str):
@@ -30,7 +30,7 @@ def validate_symbol(symbol: str) -> str:
     return symbol.upper().strip()
 
 
-def format_price(price: Union[str, float]) -> float:
+def format_price(price: str | float) -> float:
     """Format price to appropriate decimal places."""
     try:
         return round(float(price), 8)
@@ -38,11 +38,9 @@ def format_price(price: Union[str, float]) -> float:
         return 0.0
 
 
-def format_quantity(quantity: Union[str, float]) -> float:
+def format_quantity(quantity: str | float) -> float:
     """Format quantity to appropriate decimal places."""
     try:
         return round(float(quantity), 8)
     except (ValueError, TypeError):
         return 0.0
-
-

@@ -7,11 +7,11 @@ Usage (from the binance_realtime directory):
   python clear_db.py --vacuum        # also runs VACUUM after delete
   python clear_db.py --db path/to.db # custom DB path
 """
+
 import argparse
 import os
 import sqlite3
 import sys
-from typing import Optional
 
 
 def resolve_default_db_path() -> str:
@@ -20,6 +20,7 @@ def resolve_default_db_path() -> str:
         # Add project root to path to import settings consistently
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from config.settings import Settings  # type: ignore
+
         return Settings.DB_PATH
     except Exception:
         return "data/binance_data.db"
@@ -62,10 +63,16 @@ def clear_tables(conn: sqlite3.Connection, vacuum: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Clear all data from the project's SQLite database")
-    parser.add_argument("--db", dest="db_path", default=resolve_default_db_path(), help="Path to SQLite DB")
+    parser = argparse.ArgumentParser(
+        description="Clear all data from the project's SQLite database"
+    )
+    parser.add_argument(
+        "--db", dest="db_path", default=resolve_default_db_path(), help="Path to SQLite DB"
+    )
     parser.add_argument("--force", action="store_true", help="Do not prompt for confirmation")
-    parser.add_argument("--vacuum", action="store_true", help="Run VACUUM after deletion to reclaim space")
+    parser.add_argument(
+        "--vacuum", action="store_true", help="Run VACUUM after deletion to reclaim space"
+    )
     args = parser.parse_args()
 
     db_path = args.db_path
@@ -104,6 +111,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
-

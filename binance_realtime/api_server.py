@@ -1,30 +1,27 @@
 """
 FastAPI server for retrieving Binance trading data with rate limiting and pagination.
 """
-import asyncio
-import sqlite3
-import time
-from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, Depends, Query, Request
+
+from datetime import datetime
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from pydantic import BaseModel, Field
-import uvicorn
+from slowapi.util import get_remote_address
 
 from database.connection import db_connection
-from config.settings import Settings
-
 
 # Rate limiter setup
 limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(
     title="Binance Data API",
     description="API for retrieving Binance trading data with rate limiting",
-    version="1.0.0"
+    version="1.0.0",
 )
 
 # Add middleware
@@ -68,7 +65,7 @@ class TradeEntry(BaseModel):
 
 
 class DataResponse(BaseModel):
-    data: List[Dict[str, Any]]
+    data: list[dict[str, Any]]
     total_count: int
     page: int
     page_size: int
@@ -79,9 +76,9 @@ class DataResponse(BaseModel):
 class StatsResponse(BaseModel):
     order_book_count: int
     trades_count: int
-    oldest_timestamp: Optional[float]
-    newest_timestamp: Optional[float]
-    symbols: List[str]
+    oldest_timestamp: float | None
+    newest_timestamp: float | None
+    symbols: list[str]
 
 
 # Helper functions
@@ -106,8 +103,8 @@ async def root():
             "/stats": "Get database statistics",
             "/orderbook": "Get order book data",
             "/trades": "Get trades data",
-            "/health": "Health check"
-        }
+            "/health": "Health check",
+        },
     }
 
 
@@ -131,37 +128,43 @@ async def get_stats(request: Request):
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        
+
         # Get order book count
         cursor.execute("SELECT COUNT(*) FROM order_book")
         order_book_count = cursor.fetchone()[0]
-        
+
         # Get trades count
         cursor.execute("SELECT COUNT(*) FROM trades")
         trades_count = cursor.fetchone()[0]
-        
+
         # Get timestamp range from order_book
         cursor.execute("SELECT MIN(timestamp), MAX(timestamp) FROM order_book")
         ob_min, ob_max = cursor.fetchone()
-        
+
         # Get timestamp range from trades
         cursor.execute("SELECT MIN(timestamp), MAX(timestamp) FROM trades")
         trade_min, trade_max = cursor.fetchone()
-        
+
         # Get overall timestamp range
-        oldest_timestamp = min(filter(None, [ob_min, trade_min])) if any([ob_min, trade_min]) else None
-        newest_timestamp = max(filter(None, [ob_max, trade_max])) if any([ob_max, trade_max]) else None
-        
+        oldest_timestamp = (
+            min(filter(None, [ob_min, trade_min])) if any([ob_min, trade_min]) else None
+        )
+        newest_timestamp = (
+            max(filter(None, [ob_max, trade_max])) if any([ob_max, trade_max]) else None
+        )
+
         # Get unique symbols
-        cursor.execute("SELECT DISTINCT symbol FROM order_book UNION SELECT DISTINCT symbol FROM trades")
+        cursor.execute(
+            "SELECT DISTINCT symbol FROM order_book UNION SELECT DISTINCT symbol FROM trades"
+        )
         symbols = [row[0] for row in cursor.fetchall()]
-        
+
         return StatsResponse(
             order_book_count=order_book_count,
             trades_count=trades_count,
             oldest_timestamp=oldest_timestamp,
             newest_timestamp=newest_timestamp,
-            symbols=symbols
+            symbols=symbols,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error retrieving stats: {str(e)}")
@@ -173,56 +176,56 @@ async def get_orderbook_data(
     request: Request,
     page: int = Query(1, ge=1, description="Page number (starting from 1)"),
     page_size: int = Query(100, ge=1, le=1000, description="Number of records per page"),
-    symbol: Optional[str] = Query(None, description="Filter by symbol"),
-    side: Optional[str] = Query(None, description="Filter by side (bids/asks)"),
-    start_timestamp: Optional[float] = Query(None, description="Start timestamp filter"),
-    end_timestamp: Optional[float] = Query(None, description="End timestamp filter"),
-    min_price: Optional[float] = Query(None, description="Minimum price filter"),
-    max_price: Optional[float] = Query(None, description="Maximum price filter")
+    symbol: str | None = Query(None, description="Filter by symbol"),
+    side: str | None = Query(None, description="Filter by side (bids/asks)"),
+    start_timestamp: float | None = Query(None, description="Start timestamp filter"),
+    end_timestamp: float | None = Query(None, description="End timestamp filter"),
+    min_price: float | None = Query(None, description="Minimum price filter"),
+    max_price: float | None = Query(None, description="Maximum price filter"),
 ):
     """Get order book data with pagination and filtering."""
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        
+
         # Build query with filters
         where_conditions = []
         params = []
-        
+
         if symbol:
             where_conditions.append("symbol = ?")
             params.append(symbol.upper())
-        
+
         if side:
             where_conditions.append("side = ?")
             params.append(side.lower())
-        
+
         if start_timestamp:
             where_conditions.append("timestamp >= ?")
             params.append(start_timestamp)
-        
+
         if end_timestamp:
             where_conditions.append("timestamp <= ?")
             params.append(end_timestamp)
-        
+
         if min_price:
             where_conditions.append("price >= ?")
             params.append(min_price)
-        
+
         if max_price:
             where_conditions.append("price <= ?")
             params.append(max_price)
-        
+
         where_clause = " WHERE " + " AND ".join(where_conditions) if where_conditions else ""
-        
+
         # Get total count
         count_query = f"SELECT COUNT(*) FROM order_book{where_clause}"
         cursor.execute(count_query, params)
         total_count = cursor.fetchone()[0]
-        
+
         # Calculate offset
         offset = (page - 1) * page_size
-        
+
         # Get paginated data
         data_query = f"""
             SELECT id, timestamp, event_time, symbol, side, price, quantity, update_id
@@ -231,32 +234,34 @@ async def get_orderbook_data(
             LIMIT ? OFFSET ?
         """
         cursor.execute(data_query, params + [page_size, offset])
-        
+
         rows = cursor.fetchall()
         data = []
         for row in rows:
-            data.append({
-                "id": row[0],
-                "timestamp": row[1],
-                "datetime": convert_timestamp_to_datetime(row[1]),
-                "event_time": row[2],
-                "symbol": row[3],
-                "side": row[4],
-                "price": row[5],
-                "quantity": row[6],
-                "update_id": row[7]
-            })
-        
+            data.append(
+                {
+                    "id": row[0],
+                    "timestamp": row[1],
+                    "datetime": convert_timestamp_to_datetime(row[1]),
+                    "event_time": row[2],
+                    "symbol": row[3],
+                    "side": row[4],
+                    "price": row[5],
+                    "quantity": row[6],
+                    "update_id": row[7],
+                }
+            )
+
         has_next = offset + page_size < total_count
         has_previous = page > 1
-        
+
         return DataResponse(
             data=data,
             total_count=total_count,
             page=page,
             page_size=page_size,
             has_next=has_next,
-            has_previous=has_previous
+            has_previous=has_previous,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error retrieving order book data: {str(e)}")
@@ -268,102 +273,99 @@ async def get_trades_data(
     request: Request,
     page: int = Query(1, ge=1, description="Page number (starting from 1)"),
     page_size: int = Query(100, ge=1, le=1000, description="Number of records per page"),
-    symbol: Optional[str] = Query(None, description="Filter by symbol"),
-    start_timestamp: Optional[float] = Query(None, description="Start timestamp filter"),
-    end_timestamp: Optional[float] = Query(None, description="End timestamp filter"),
-    min_price: Optional[float] = Query(None, description="Minimum price filter"),
-    max_price: Optional[float] = Query(None, description="Maximum price filter"),
-    buyer_is_maker: Optional[bool] = Query(None, description="Filter by buyer is maker")
+    symbol: str | None = Query(None, description="Filter by symbol"),
+    start_timestamp: float | None = Query(None, description="Start timestamp filter"),
+    end_timestamp: float | None = Query(None, description="End timestamp filter"),
+    min_price: float | None = Query(None, description="Minimum price filter"),
+    max_price: float | None = Query(None, description="Maximum price filter"),
+    buyer_is_maker: bool | None = Query(None, description="Filter by buyer is maker"),
 ):
     """Get trades data with pagination and filtering."""
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        
+
         # Build query with filters
         where_conditions = []
         params = []
-        
+
         if symbol:
             where_conditions.append("symbol = ?")
             params.append(symbol.upper())
-        
+
         if start_timestamp:
             where_conditions.append("timestamp >= ?")
             params.append(start_timestamp)
-        
+
         if end_timestamp:
             where_conditions.append("timestamp <= ?")
             params.append(end_timestamp)
-        
+
         if min_price:
             where_conditions.append("price >= ?")
             params.append(min_price)
-        
+
         if max_price:
             where_conditions.append("price <= ?")
             params.append(max_price)
-        
+
         if buyer_is_maker is not None:
             where_conditions.append("buyer_is_maker = ?")
             params.append(buyer_is_maker)
-        
+
         where_clause = " WHERE " + " AND ".join(where_conditions) if where_conditions else ""
-        
+
         # Get total count
         count_query = f"SELECT COUNT(*) FROM trades{where_clause}"
         cursor.execute(count_query, params)
         total_count = cursor.fetchone()[0]
-        
+
         # Calculate offset
         offset = (page - 1) * page_size
-        
+
         # Get paginated data
         data_query = f"""
-            SELECT id, timestamp, event_time, symbol, trade_id, price, quantity, 
+            SELECT id, timestamp, event_time, symbol, trade_id, price, quantity,
                    buyer_is_maker, first_trade_id, last_trade_id
             FROM trades{where_clause}
             ORDER BY timestamp DESC, id DESC
             LIMIT ? OFFSET ?
         """
         cursor.execute(data_query, params + [page_size, offset])
-        
+
         rows = cursor.fetchall()
         data = []
         for row in rows:
-            data.append({
-                "id": row[0],
-                "timestamp": row[1],
-                "datetime": convert_timestamp_to_datetime(row[1]),
-                "event_time": row[2],
-                "symbol": row[3],
-                "trade_id": row[4],
-                "price": row[5],
-                "quantity": row[6],
-                "buyer_is_maker": bool(row[7]),
-                "first_trade_id": row[8],
-                "last_trade_id": row[9]
-            })
-        
+            data.append(
+                {
+                    "id": row[0],
+                    "timestamp": row[1],
+                    "datetime": convert_timestamp_to_datetime(row[1]),
+                    "event_time": row[2],
+                    "symbol": row[3],
+                    "trade_id": row[4],
+                    "price": row[5],
+                    "quantity": row[6],
+                    "buyer_is_maker": bool(row[7]),
+                    "first_trade_id": row[8],
+                    "last_trade_id": row[9],
+                }
+            )
+
         has_next = offset + page_size < total_count
         has_previous = page > 1
-        
+
         return DataResponse(
             data=data,
             total_count=total_count,
             page=page,
             page_size=page_size,
             has_next=has_next,
-            has_previous=has_previous
+            has_previous=has_previous,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error retrieving trades data: {str(e)}")
 
 
 if __name__ == "__main__":
-    uvicorn.run(
-        "api_server:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True
-    )
+    uvicorn.run("api_server:app", host="0.0.0.0", port=8000, reload=True)
